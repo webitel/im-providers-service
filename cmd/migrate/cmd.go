@@ -61,7 +61,13 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 
 	noopDialect := goose.Dialect("")
 
-	provider, err := goose.NewProvider(noopDialect, db, migrations.EmbedMigrations, goose.WithStore(store))
+	provider, err := goose.NewProvider(
+		noopDialect,
+		db,
+		migrations.EmbedMigrations,
+		goose.WithStore(store),
+		goose.WithAllowOutofOrder(true),
+	)
 	if err != nil {
 		return err
 	}
