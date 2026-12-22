@@ -165,7 +165,7 @@ func (p *instagramProvider) sendConversationStartedTemplate(ctx context.Context,
 		return
 	}
 
-	if _, err := p.api.SendText(ctx, gate.IGToken, igsid, body); err != nil {
+	if _, err := p.api.SendText(ctx, gate.IGToken, igsid, body, ""); err != nil {
 		p.logger.WarnContext(ctx, "instagram conversation started template failed", "gate_id", gate.ID, "err", err)
 	}
 }

@@ -14,8 +14,8 @@ import (
 )
 
 type stubGraphAPI struct {
-	sendTextFn           func(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error)
-	sendHumanAgentTextFn func(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error)
+	sendTextFn           func(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error)
+	sendHumanAgentTextFn func(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error)
 }
 
 func (s *stubGraphAPI) GetUserProfile(ctx context.Context, igsid, token string) (*UserProfile, error) {
@@ -26,15 +26,15 @@ func (s *stubGraphAPI) ParseWebhook(data []byte) (*WebhookRequest, error) {
 	return nil, errors.New("not implemented") //nolint:nilnil
 }
 
-func (s *stubGraphAPI) SendText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+func (s *stubGraphAPI) SendText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 	if s.sendTextFn != nil {
-		return s.sendTextFn(ctx, token, igsid, text)
+		return s.sendTextFn(ctx, token, igsid, text, replyTo)
 	}
 
 	return nil, errors.New("not implemented") //nolint:nilnil
 }
 
-func (s *stubGraphAPI) SendMedia(ctx context.Context, token, igsid, mediaType, rawURL string) (*sharedmodel.MessageResponse, error) {
+func (s *stubGraphAPI) SendMedia(ctx context.Context, token, igsid, mediaType, rawURL, replyTo string) (*sharedmodel.MessageResponse, error) {
 	return nil, errors.New("not implemented") //nolint:nilnil
 }
 
@@ -42,9 +42,9 @@ func (s *stubGraphAPI) SendInteractive(ctx context.Context, token, igsid, body s
 	return nil, errors.New("not implemented") //nolint:nilnil
 }
 
-func (s *stubGraphAPI) SendHumanAgentText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+func (s *stubGraphAPI) SendHumanAgentText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 	if s.sendHumanAgentTextFn != nil {
-		return s.sendHumanAgentTextFn(ctx, token, igsid, text)
+		return s.sendHumanAgentTextFn(ctx, token, igsid, text, replyTo)
 	}
 
 	return nil, errors.New("not implemented") //nolint:nilnil
@@ -132,7 +132,7 @@ func TestSendText_TextTooLong(t *testing.T) {
 
 func TestSendText_OutsideMessageWindow_UsesHumanAgentTag(t *testing.T) {
 	api := &stubGraphAPI{
-		sendHumanAgentTextFn: func(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+		sendHumanAgentTextFn: func(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 			if text != "Outside window" {
 				t.Errorf("unexpected text: %s", text)
 			}
@@ -203,21 +203,29 @@ func TestWithRecipient_PreservesError(t *testing.T) {
 	}
 }
 
-func TestSendHumanAgentText_StampsRecipient(t *testing.T) {
+func TestSendText_OutsideMessageWindow_StampsRecipient(t *testing.T) {
 	api := &stubGraphAPI{
-		sendHumanAgentTextFn: func(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+		sendHumanAgentTextFn: func(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 			return &sharedmodel.MessageResponse{ID: "msg-3"}, nil
 		},
 	}
-	store := &stubGateStore{}
+	store := &stubGateStore{
+		selectFn: func(ctx context.Context, id string) (*igmodel.InstagramGate, error) {
+			return &igmodel.InstagramGate{ID: id, IGToken: "token-1"}, nil
+		},
+	}
 	p := outboundProvider(api, store)
 
-	resp, err := p.sendHumanAgentText(context.Background(), "token-1", "igsid-456", "Hi there", "igsid-456")
+	resp, err := p.SendText(context.Background(), &sharedmodel.Message{
+		GateID: "gate-1",
+		Text:   "Hi there",
+		To:     sharedmodel.Peer{Sub: "456"},
+	})
 	if err != nil {
-		t.Errorf("unexpected error: %v", err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if resp.MD["recipient_id"] != "igsid-456" {
+	if resp.MD["recipient_id"] != "456" {
 		t.Errorf("expected recipient stamped in MD, got %v", resp.MD)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/sony/gobreaker"
 
 	sharedmodel "github.com/webitel/im-providers-service/internal/core/model"
+	"github.com/webitel/im-providers-service/internal/provider/graphapi"
 )
 
 // ResilientGraphAPI wraps any graphAPI implementation with exponential-backoff retry
@@ -109,14 +110,17 @@ func (r *ResilientGraphAPI) GetUserProfile(ctx context.Context, igsid, token str
 	return res.(*UserProfile), nil
 }
 
-func (r *ResilientGraphAPI) SendText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+func (r *ResilientGraphAPI) SendText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 	res, err := r.breaker.Execute(func() (any, error) {
 		var resp *sharedmodel.MessageResponse
 
 		err := backoff.Retry(func() error {
 			var e error
 
-			resp, e = r.inner.SendText(ctx, token, igsid, text)
+			resp, e = r.inner.SendText(ctx, token, igsid, text, replyTo)
+			if graphapi.IsReplyDropped(e) {
+				replyTo = ""
+			}
 
 			return retryable(e)
 		}, backoff.WithContext(r.newBackOff(), ctx))
@@ -135,14 +139,17 @@ func (r *ResilientGraphAPI) SendText(ctx context.Context, token, igsid, text str
 	return res.(*sharedmodel.MessageResponse), nil
 }
 
-func (r *ResilientGraphAPI) SendMedia(ctx context.Context, token, igsid, mediaType, rawURL string) (*sharedmodel.MessageResponse, error) {
+func (r *ResilientGraphAPI) SendMedia(ctx context.Context, token, igsid, mediaType, rawURL, replyTo string) (*sharedmodel.MessageResponse, error) {
 	res, err := r.breaker.Execute(func() (any, error) {
 		var resp *sharedmodel.MessageResponse
 
 		err := backoff.Retry(func() error {
 			var e error
 
-			resp, e = r.inner.SendMedia(ctx, token, igsid, mediaType, rawURL)
+			resp, e = r.inner.SendMedia(ctx, token, igsid, mediaType, rawURL, replyTo)
+			if graphapi.IsReplyDropped(e) {
+				replyTo = ""
+			}
 
 			return retryable(e)
 		}, backoff.WithContext(r.newBackOff(), ctx))
@@ -187,14 +194,17 @@ func (r *ResilientGraphAPI) SendInteractive(ctx context.Context, token, igsid, b
 	return res.(*sharedmodel.MessageResponse), nil
 }
 
-func (r *ResilientGraphAPI) SendHumanAgentText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+func (r *ResilientGraphAPI) SendHumanAgentText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 	res, err := r.breaker.Execute(func() (any, error) {
 		var resp *sharedmodel.MessageResponse
 
 		err := backoff.Retry(func() error {
 			var e error
 
-			resp, e = r.inner.SendHumanAgentText(ctx, token, igsid, text)
+			resp, e = r.inner.SendHumanAgentText(ctx, token, igsid, text, replyTo)
+			if graphapi.IsReplyDropped(e) {
+				replyTo = ""
+			}
 
 			return retryable(e)
 		}, backoff.WithContext(r.newBackOff(), ctx))
