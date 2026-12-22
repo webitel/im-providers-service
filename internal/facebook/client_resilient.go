@@ -10,6 +10,7 @@ import (
 	"github.com/sony/gobreaker"
 
 	sharedmodel "github.com/webitel/im-providers-service/internal/core/model"
+	"github.com/webitel/im-providers-service/internal/provider/graphapi"
 )
 
 // resilientGraphAPI wraps any graphAPI implementation with exponential-backoff retry
@@ -122,12 +123,17 @@ func (r *resilientGraphAPI) GetUserProfile(ctx context.Context, psid, token stri
 	return res.(*UserProfile), nil
 }
 
-func (r *resilientGraphAPI) SendText(ctx context.Context, token, psid, text string) (*sharedmodel.MessageResponse, error) {
+func (r *resilientGraphAPI) SendText(ctx context.Context, token, psid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 	res, err := r.breaker.Execute(func() (any, error) {
 		var resp *sharedmodel.MessageResponse
 		err := backoff.Retry(func() error {
 			var e error
-			resp, e = r.inner.SendText(ctx, token, psid, text)
+
+			resp, e = r.inner.SendText(ctx, token, psid, text, replyTo)
+			if graphapi.IsReplyDropped(e) {
+				replyTo = ""
+			}
+
 			return retryable(e)
 		}, backoff.WithContext(r.newBackOff(), ctx))
 		return resp, err
@@ -141,12 +147,17 @@ func (r *resilientGraphAPI) SendText(ctx context.Context, token, psid, text stri
 	return res.(*sharedmodel.MessageResponse), nil
 }
 
-func (r *resilientGraphAPI) SendMedia(ctx context.Context, token, psid, mediaType, rawURL string) (*sharedmodel.MessageResponse, error) {
+func (r *resilientGraphAPI) SendMedia(ctx context.Context, token, psid, mediaType, rawURL, replyTo string) (*sharedmodel.MessageResponse, error) {
 	res, err := r.breaker.Execute(func() (any, error) {
 		var resp *sharedmodel.MessageResponse
 		err := backoff.Retry(func() error {
 			var e error
-			resp, e = r.inner.SendMedia(ctx, token, psid, mediaType, rawURL)
+
+			resp, e = r.inner.SendMedia(ctx, token, psid, mediaType, rawURL, replyTo)
+			if graphapi.IsReplyDropped(e) {
+				replyTo = ""
+			}
+
 			return retryable(e)
 		}, backoff.WithContext(r.newBackOff(), ctx))
 		return resp, err
