@@ -188,6 +188,7 @@ func (webhook *webhook) uploadReceivedMedia(ctx context.Context, metadata model.
 	defer file.Close()
 
 	metadata.MimeType = mime
+	metadata.GateID = whatsAppBusinessAccount.ID.String()
 
 	uploadedMetadata, err := webhook.mediaUploader.UploadFile(ctx, metadata, file)
 	if err != nil {

@@ -313,6 +313,7 @@ func (p *Provider) syncFile(ctx context.Context, gate *model.Gate, fileID, name,
 		DomainID: gate.DC,
 		Name:     name,
 		MimeType: mimeType,
+		GateID:   gate.ID.String(),
 	}, body)
 	if err != nil {
 		return nil, err
