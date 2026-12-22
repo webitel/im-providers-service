@@ -1,6 +1,9 @@
 package graphapi
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
 	"testing"
 
 	sharedmodel "github.com/webitel/im-providers-service/internal/core/model"
@@ -53,5 +56,51 @@ func TestParseError(t *testing.T) {
 
 	if _, ok := ParseError([]byte(`{"message_id":"m.1"}`)); ok {
 		t.Error("a success body must not parse as an error")
+	}
+}
+
+func TestRejectsReplyTarget(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   bool
+	}{
+		{"generic invalid parameter", http.StatusBadRequest, `{"error":{"message":"(#100) Invalid parameter","code":100}}`, true},
+		{"no matching user is a recipient error", http.StatusBadRequest, `{"error":{"message":"(#100) No matching user found","code":100,"error_subcode":2018001}}`, false},
+		{"attachment size is a file error", http.StatusBadRequest, `{"error":{"message":"(#100) Attachment size exceeds allowable limit","code":100}}`, false},
+		{"param naming reply_to", http.StatusBadRequest, `{"error":{"message":"(#100) Param reply_to[mid] is invalid","code":100}}`, true},
+		{"param naming text", http.StatusBadRequest, `{"error":{"message":"(#100) Length of param message[text] must be less than or equal to 2000","code":100}}`, false},
+		{"param naming recipient", http.StatusBadRequest, `{"error":{"message":"(#100) Param recipient[id] must be a valid ID string","code":100}}`, false},
+		{"user msg naming param", http.StatusBadRequest, `{"error":{"message":"(#100) Invalid parameter","error_user_msg":"Param message[text] is required","code":100}}`, false},
+		{"server error", http.StatusInternalServerError, `{"error":{"message":"(#100) Invalid parameter","code":100}}`, false},
+		{"rate limited", http.StatusTooManyRequests, `{"error":{"message":"(#100) Invalid parameter","code":100}}`, false},
+		{"other code", http.StatusBadRequest, `{"error":{"message":"(#200) Permissions error","code":200}}`, false},
+		{"not a graph error", http.StatusBadRequest, `<html>bad gateway</html>`, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RejectsReplyTarget(tc.status, []byte(tc.body)); got != tc.want {
+				t.Errorf("RejectsReplyTarget(%d, %s) = %v, want %v", tc.status, tc.body, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReplyDroppedError_KeepsWrappedError(t *testing.T) {
+	inner := errors.New("status 403: permissions error")
+	err := fmt.Errorf("send: %w", &ReplyDroppedError{Err: inner})
+
+	if !IsReplyDropped(err) || !errors.Is(err, inner) {
+		t.Fatalf("IsReplyDropped/errors.Is lost the marker or the wrapped error: %v", err)
+	}
+
+	if err.Error() != "send: "+inner.Error() {
+		t.Errorf("Error() = %q, want the wrapped text unchanged", err.Error())
+	}
+
+	if IsReplyDropped(inner) {
+		t.Error("IsReplyDropped(plain error) = true")
 	}
 }
