@@ -6,6 +6,7 @@ type UploadRequest struct {
 	MimeType   string
 	URL        string
 	ExternalID string
+	GateID     string
 }
 
 type UploadResponse struct {

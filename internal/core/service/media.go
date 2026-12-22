@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -66,7 +67,7 @@ func (s *MediaService) UploadFile(ctx context.Context, req sharedmodel.UploadReq
 				DomainId: req.DomainID,
 				Name:     req.Name,
 				MimeType: req.MimeType,
-				Uuid:     uuid.New().String(),
+				Uuid:     cmp.Or(req.GateID, uuid.New().String()),
 				Channel:  pbstorage.UploadFileChannel_ChatChannel,
 			},
 		},
