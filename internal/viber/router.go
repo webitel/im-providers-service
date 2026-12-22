@@ -108,7 +108,7 @@ func (p *viberProvider) handleURL(ctx context.Context, gate *vibmodel.ViberGate,
 		fetch.Media = link
 		fetch.FileName = fileNameFromURL(link)
 
-		media, err := p.syncMedia(ctx, gate.DomainID, &fetch)
+		media, err := p.syncMedia(ctx, gate, &fetch)
 		if err == nil {
 			p.forwardMedia(ctx, gate, peers, media, externalID)
 			return
