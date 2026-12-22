@@ -70,6 +70,7 @@ func (p *customProvider) syncMedia(ctx context.Context, gate *custommodel.Custom
 		DomainID: gate.DomainID,
 		Name:     name,
 		MimeType: mimeType,
+		GateID:   gate.ID,
 	}, io.LimitReader(resp.Body, maxInboundBytes))
 	if err != nil {
 		return nil, err

@@ -28,7 +28,7 @@ func (p *viberProvider) handleMedia(ctx context.Context, gate *vibmodel.ViberGat
 		return
 	}
 
-	media, err := p.syncMedia(ctx, gate.DomainID, msg)
+	media, err := p.syncMedia(ctx, gate, msg)
 	if err != nil {
 		p.logger.Error("failed to sync viber media", "url", msg.Media, "err", err)
 		return
@@ -82,7 +82,7 @@ func (p *viberProvider) forwardMedia(ctx context.Context, gate *vibmodel.ViberGa
 // refuses to dial non-public addresses and only follows https redirects — a
 // plain client here would turn any inbound message into a request-forgery
 // primitive with the response body readable from the chat.
-func (p *viberProvider) syncMedia(ctx context.Context, domainID int64, msg *inboundMessage) (*syncedMedia, error) {
+func (p *viberProvider) syncMedia(ctx context.Context, gate *vibmodel.ViberGate, msg *inboundMessage) (*syncedMedia, error) {
 	if err := validateFetchURL(msg.Media); err != nil {
 		return nil, err
 	}
@@ -106,9 +106,10 @@ func (p *viberProvider) syncMedia(ctx context.Context, domainID int64, msg *inbo
 	name := viberFileName(msg, mimeType)
 
 	uploaded, err := p.media.UploadFile(ctx, sharedmodel.UploadRequest{
-		DomainID: domainID,
+		DomainID: gate.DomainID,
 		Name:     name,
 		MimeType: mimeType,
+		GateID:   gate.ID,
 	}, io.LimitReader(resp.Body, maxInboundBytes))
 	if err != nil {
 		return nil, err

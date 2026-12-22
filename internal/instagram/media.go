@@ -127,6 +127,7 @@ func (p *instagramProvider) downloadAndUpload(ctx context.Context, gate *igmodel
 		DomainID: gate.DomainID,
 		Name:     fileName,
 		MimeType: mimeType,
+		GateID:   gate.ID,
 	}, io.LimitReader(resp.Body, maxInboundBytes))
 	if err != nil {
 		return nil, err
