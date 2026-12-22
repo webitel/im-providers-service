@@ -11,6 +11,7 @@ import (
 	"github.com/webitel/im-providers-service/internal/whatsapp/common"
 	"github.com/webitel/im-providers-service/internal/whatsapp/messaging/components"
 	"github.com/webitel/webitel-go-kit/pkg/errors"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -24,11 +25,15 @@ type WhatsAppBusinessAccountResolver interface {
 	Resolve(ctx context.Context, query ResolveWhatsAppBusinessAccountQuery) (*WhatsAppBusinessAccount, error)
 }
 
+type contactLocator interface {
+	Locate(ctx context.Context, in *gateway.LocateConatctRequest, opts ...grpc.CallOption) (*gateway.LocateContactResponse, error)
+}
+
 type Messaging struct {
 	logger                          *slog.Logger
 	encryptor                       common.Encryptor
 	whatsAppBusinessAccountResolver WhatsAppBusinessAccountResolver
-	gatewayClient                   *imgateway.Client
+	gatewayClient                   contactLocator
 }
 
 func newMessaging(logger *slog.Logger, encryptor common.Encryptor, whatsAppBusinessAccountResolver WhatsAppBusinessAccountResolver, gatewayClient *imgateway.Client) *Messaging {
@@ -140,6 +145,23 @@ func (messaging *Messaging) prepareOutboundMessageInfo(ctx context.Context, mess
 	}, nil
 }
 
+// sendReplying sends message quoting req's reply target and, when the Cloud API rejects
+// the quoted message, once more without it: a lost quote beats a lost reply.
+func (messaging *Messaging) sendReplying(ctx context.Context, info *outboundMessagePreparationInfo, message BaseMessage, req *model.Message) (*MessageSendResponse, error) {
+	if req.ReplyToExternalID == "" {
+		return info.messageManager.Send(ctx, message, info.externalPhoneNumber)
+	}
+
+	resp, err := info.messageManager.Reply(ctx, message, info.externalPhoneNumber, req.ReplyToExternalID)
+	if resp == nil || !resp.Error.rejectsReplyTarget() {
+		return resp, err
+	}
+
+	messaging.logger.WarnContext(ctx, "reply target rejected; sending without context", "gate_id", req.GateID, "err", err)
+
+	return info.messageManager.Send(ctx, message, info.externalPhoneNumber)
+}
+
 func (messaging *Messaging) SendText(ctx context.Context, req *model.Message) (*model.MessageResponse, error) {
 	sendingInfo, err := messaging.prepareOutboundMessageInfo(ctx, req)
 	if err != nil {
@@ -156,7 +178,7 @@ func (messaging *Messaging) SendText(ctx context.Context, req *model.Message) (*
 		return nil, errors.Wrap(err, errors.WithID("messaging.usecase.send_text"))
 	}
 
-	response, err := sendingInfo.messageManager.Send(ctx, textMessage, sendingInfo.externalPhoneNumber)
+	response, err := messaging.sendReplying(ctx, sendingInfo, textMessage, req)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +214,7 @@ func (messaging *Messaging) SendImage(ctx context.Context, req *model.Message) (
 		return nil, err
 	}
 
-	response, err := sendingInfo.messageManager.Send(ctx, imageMessage, sendingInfo.externalPhoneNumber)
+	response, err := messaging.sendReplying(ctx, sendingInfo, imageMessage, req)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +252,7 @@ func (messaging *Messaging) SendDocument(ctx context.Context, req *model.Message
 		return nil, err
 	}
 
-	response, err := sendingInfo.messageManager.Send(ctx, documentMessage, sendingInfo.externalPhoneNumber)
+	response, err := messaging.sendReplying(ctx, sendingInfo, documentMessage, req)
 	if err != nil {
 		return nil, err
 	}

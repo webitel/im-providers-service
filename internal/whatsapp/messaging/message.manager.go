@@ -48,6 +48,12 @@ type MessageSendResponse struct {
 	Error *MessageSendError `json:"error,omitempty"`
 }
 
+// https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes
+const (
+	codeInvalidParameter      = 100
+	codeInvalidParameterValue = 131009
+)
+
 type MessageSendError struct {
 	Message   string `json:"message"`
 	Type      string `json:"type"`
@@ -84,6 +90,19 @@ func (messageSendError MessageSendError) ToGRPCError() error {
 	)
 }
 
+// rejectsReplyTarget reports an invalid-parameter error that does not name another parameter.
+// The Cloud API has no dedicated code for a bad context.message_id.
+func (messageSendError *MessageSendError) rejectsReplyTarget() bool {
+	if messageSendError == nil || (messageSendError.Code != codeInvalidParameter && messageSendError.Code != codeInvalidParameterValue) {
+		return false
+	}
+
+	details := strings.ToLower(messageSendError.ErrorData.Details)
+
+	return details == "" || strings.Contains(details, "context") ||
+		strings.Contains(details, "message_id") || strings.Contains(details, "message id")
+}
+
 // toSendError tags the gRPC-coded error with the normalized send code.
 func (messageSendError MessageSendError) toSendError(id string) error {
 	return sharedmodel.NewSendError(
@@ -115,47 +134,23 @@ func newMessageManager(requester client.RequestClient, phoneNumberID string) *Me
 }
 
 func (messageManager *MessageManager) Send(ctx context.Context, message BaseMessage, phoneNumber string) (*MessageSendResponse, error) {
-	body, err := message.ToJson(components.ApiCompatibleJsonConverterConfigs{
+	return messageManager.post(ctx, message, components.ApiCompatibleJsonConverterConfigs{
 		SendingPhoneNumber: phoneNumber,
-	})
-
-	if err != nil {
-		return nil, errors.Internal("converting message to json", errors.WithCause(err), errors.WithID("message.manager.send"), errors.WithValue("to_phone_number", phoneNumber))
-	}
-
-	apiRequest := messageManager.requester.NewApiRequest(
-		strings.Join(
-			[]string{messageManager.PhoneNumberID, "messages"}, "/",
-		),
-		http.MethodPost,
-	)
-	apiRequest.SetBody(string(body))
-
-	responseStr, err := apiRequest.ExecuteWithContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	var sendResponse MessageSendResponse
-	if err = json.Unmarshal([]byte(responseStr), &sendResponse); err != nil {
-		return nil, errors.Internal("unmarshaling response", errors.WithCause(err), errors.WithID("message.manager.send"), errors.WithValue("response", responseStr))
-	}
-
-	if sendResponse.Error != nil {
-		return &sendResponse, sendResponse.Error.toSendError("message.manager.send")
-	}
-
-	return &sendResponse, nil
+	}, "message.manager.send")
 }
 
+// Reply sends message quoting replyTo via context.message_id; an empty replyTo sends a plain message.
 func (messageManager *MessageManager) Reply(ctx context.Context, message BaseMessage, phoneNumber, replyTo string) (*MessageSendResponse, error) {
-	body, err := message.ToJson(components.ApiCompatibleJsonConverterConfigs{
+	return messageManager.post(ctx, message, components.ApiCompatibleJsonConverterConfigs{
 		SendingPhoneNumber: phoneNumber,
 		ReplyToMessage:     replyTo,
-	})
+	}, "message.manager.reply")
+}
 
+func (messageManager *MessageManager) post(ctx context.Context, message BaseMessage, configs components.ApiCompatibleJsonConverterConfigs, opID string) (*MessageSendResponse, error) {
+	body, err := message.ToJson(configs)
 	if err != nil {
-		return nil, errors.Internal("converting message to json", errors.WithCause(err), errors.WithID("message.manager.reply"))
+		return nil, errors.Internal("converting message to json", errors.WithCause(err), errors.WithID(opID))
 	}
 
 	apiRequest := messageManager.requester.NewApiRequest(
@@ -173,11 +168,11 @@ func (messageManager *MessageManager) Reply(ctx context.Context, message BaseMes
 
 	var sendResponse MessageSendResponse
 	if err = json.Unmarshal([]byte(responseStr), &sendResponse); err != nil {
-		return nil, errors.Internal("unmarshaling message send response", errors.WithCause(err), errors.WithID("message.manager.reply"), errors.WithValue("response", responseStr))
+		return nil, errors.Internal("unmarshaling response", errors.WithCause(err), errors.WithID(opID), errors.WithValue("response", responseStr))
 	}
 
 	if sendResponse.Error != nil {
-		return &sendResponse, sendResponse.Error.toSendError("message.manager.reply")
+		return &sendResponse, sendResponse.Error.toSendError(opID)
 	}
 
 	return &sendResponse, nil
