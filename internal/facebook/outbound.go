@@ -21,7 +21,8 @@ func (p *facebookProvider) SendText(ctx context.Context, req *sharedmodel.Messag
 		return nil, err
 	}
 	renderedText := RenderFacebook(req.Text, req.Entities)
-	return withRecipient(p.api.SendText(ctx, g.PageToken, psid, renderedText))(psid)
+
+	return withRecipient(p.api.SendText(ctx, g.PageToken, psid, renderedText, req.ReplyToExternalID))(psid)
 }
 
 func (p *facebookProvider) SendImage(ctx context.Context, req *sharedmodel.Message) (*sharedmodel.MessageResponse, error) {
@@ -37,7 +38,8 @@ func (p *facebookProvider) SendImage(ctx context.Context, req *sharedmodel.Messa
 	if err != nil {
 		return nil, err
 	}
-	return withRecipient(p.api.SendMedia(ctx, g.PageToken, psid, MediaImage, firstURL(req.Images)))(psid)
+
+	return withRecipient(p.api.SendMedia(ctx, g.PageToken, psid, MediaImage, firstURL(req.Images), req.ReplyToExternalID))(psid)
 }
 
 func (p *facebookProvider) SendDocument(ctx context.Context, req *sharedmodel.Message) (*sharedmodel.MessageResponse, error) {
@@ -53,7 +55,8 @@ func (p *facebookProvider) SendDocument(ctx context.Context, req *sharedmodel.Me
 	if err != nil {
 		return nil, err
 	}
-	return withRecipient(p.api.SendMedia(ctx, g.PageToken, psid, MediaFile, firstURL(req.Documents)))(psid)
+
+	return withRecipient(p.api.SendMedia(ctx, g.PageToken, psid, MediaFile, firstURL(req.Documents), req.ReplyToExternalID))(psid)
 }
 
 func (p *facebookProvider) SendInteractive(ctx context.Context, req *sharedmodel.Message) (*sharedmodel.MessageResponse, error) {

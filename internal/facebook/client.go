@@ -33,8 +33,8 @@ const (
 type graphAPI interface {
 	GetUserProfile(ctx context.Context, psid, token string) (*UserProfile, error)
 	ParseWebhook(data []byte) (*WebhookRequest, error)
-	SendText(ctx context.Context, token, psid, text string) (*sharedmodel.MessageResponse, error)
-	SendMedia(ctx context.Context, token, psid, mediaType, rawURL string) (*sharedmodel.MessageResponse, error)
+	SendText(ctx context.Context, token, psid, text, replyTo string) (*sharedmodel.MessageResponse, error)
+	SendMedia(ctx context.Context, token, psid, mediaType, rawURL, replyTo string) (*sharedmodel.MessageResponse, error)
 	SendInteractive(ctx context.Context, token, psid, body string, interactive *sharedmodel.Interactive) (*sharedmodel.MessageResponse, error)
 	SendTyping(ctx context.Context, token, psid string, on bool) error
 	SetMessengerProfile(ctx context.Context, token string, profile any) error
@@ -186,6 +186,12 @@ type outboundPayload struct {
 	Type      string            `json:"messaging_type"`
 	Recipient outboundRecipient `json:"recipient"`
 	Message   outboundMessage   `json:"message"`
+	ReplyTo   *outboundReplyTo  `json:"reply_to,omitempty"`
+}
+
+// https://developers.facebook.com/documentation/business-messaging/messenger-platform/send-messages
+type outboundReplyTo struct {
+	MID string `json:"mid"`
 }
 
 type outboundRecipient struct {
@@ -206,15 +212,16 @@ type outboundAttachURL struct {
 	URL string `json:"url"`
 }
 
-func newTextPayload(psid, text string) outboundPayload {
+func newTextPayload(psid, text, replyTo string) outboundPayload {
 	return outboundPayload{
 		Type:      msgTypeResponse,
 		Recipient: outboundRecipient{ID: psid},
 		Message:   outboundMessage{Text: text},
+		ReplyTo:   newReplyTo(replyTo),
 	}
 }
 
-func newMediaPayload(psid, mediaType, rawURL string) outboundPayload {
+func newMediaPayload(psid, mediaType, rawURL, replyTo string) outboundPayload {
 	return outboundPayload{
 		Type:      msgTypeResponse,
 		Recipient: outboundRecipient{ID: psid},
@@ -224,10 +231,46 @@ func newMediaPayload(psid, mediaType, rawURL string) outboundPayload {
 				Payload: outboundAttachURL{URL: rawURL},
 			},
 		},
+		ReplyTo: newReplyTo(replyTo),
 	}
 }
 
+func newReplyTo(mid string) *outboundReplyTo {
+	if mid == "" {
+		return nil
+	}
+
+	return &outboundReplyTo{MID: mid}
+}
+
+// send delivers body and, when Meta rejects the quoted message, delivers it
+// once more as a plain message: a lost quote is better than a lost reply.
 func (c *apiClient) send(ctx context.Context, token string, body outboundPayload) (*sharedmodel.MessageResponse, error) {
+	resp, err := c.post(ctx, token, body)
+	if body.ReplyTo == nil || !rejectedReplyTarget(err) {
+		return resp, err
+	}
+
+	c.logger.WarnContext(ctx, "reply target rejected; sending without reply_to",
+		"psid", body.Recipient.ID, "reply_to", body.ReplyTo.MID, "err", err)
+
+	body.ReplyTo = nil
+
+	resp, err = c.post(ctx, token, body)
+	if err != nil {
+		return nil, &graphapi.ReplyDroppedError{Err: err}
+	}
+
+	return resp, nil
+}
+
+func rejectedReplyTarget(err error) bool {
+	var apiErr *APIError
+
+	return errors.As(err, &apiErr) && graphapi.RejectsReplyTarget(apiErr.StatusCode, []byte(apiErr.Body))
+}
+
+func (c *apiClient) post(ctx context.Context, token string, body outboundPayload) (*sharedmodel.MessageResponse, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal send payload: %w", err)
@@ -268,8 +311,8 @@ func (c *apiClient) ParseWebhook(data []byte) (*WebhookRequest, error) {
 	return &r, json.Unmarshal(data, &r)
 }
 
-func (c *apiClient) SendText(ctx context.Context, token, psid, text string) (*sharedmodel.MessageResponse, error) {
-	return c.send(ctx, token, newTextPayload(psid, text))
+func (c *apiClient) SendText(ctx context.Context, token, psid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
+	return c.send(ctx, token, newTextPayload(psid, text, replyTo))
 }
 
 // senderActionPayload is the Messenger sender_action request shape. Unlike a
@@ -324,8 +367,8 @@ func (c *apiClient) SendTyping(ctx context.Context, token, psid string, on bool)
 	return nil
 }
 
-func (c *apiClient) SendMedia(ctx context.Context, token, psid, mediaType, rawURL string) (*sharedmodel.MessageResponse, error) {
-	return c.send(ctx, token, newMediaPayload(psid, mediaType, rawURL))
+func (c *apiClient) SendMedia(ctx context.Context, token, psid, mediaType, rawURL, replyTo string) (*sharedmodel.MessageResponse, error) {
+	return c.send(ctx, token, newMediaPayload(psid, mediaType, rawURL, replyTo))
 }
 
 // --- Interactive outbound types ---

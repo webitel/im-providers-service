@@ -14,6 +14,7 @@ import (
 	"time"
 
 	sharedmodel "github.com/webitel/im-providers-service/internal/core/model"
+	"github.com/webitel/im-providers-service/internal/provider/graphapi"
 )
 
 // GraphBaseURL is the versioned Graph API endpoint for Instagram.
@@ -28,10 +29,10 @@ const MediaImage = "image"
 type graphAPI interface {
 	GetUserProfile(ctx context.Context, igsid, token string) (*UserProfile, error)
 	ParseWebhook(data []byte) (*WebhookRequest, error)
-	SendText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error)
-	SendMedia(ctx context.Context, token, igsid, mediaType, rawURL string) (*sharedmodel.MessageResponse, error)
+	SendText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error)
+	SendMedia(ctx context.Context, token, igsid, mediaType, rawURL, replyTo string) (*sharedmodel.MessageResponse, error)
 	SendInteractive(ctx context.Context, token, igsid, body string, interactive *sharedmodel.Interactive) (*sharedmodel.MessageResponse, error)
-	SendHumanAgentText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error)
+	SendHumanAgentText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error)
 	SendTyping(ctx context.Context, token, igsid string, on bool) error
 }
 
@@ -142,6 +143,12 @@ type outboundPayload struct {
 	Tag       string            `json:"tag,omitempty"`
 	Recipient outboundRecipient `json:"recipient"`
 	Message   outboundMessage   `json:"message"`
+	ReplyTo   *outboundReplyTo  `json:"reply_to,omitempty"`
+}
+
+// https://developers.facebook.com/documentation/business-messaging/instagram-messaging/features/send-message
+type outboundReplyTo struct {
+	MID string `json:"mid"`
 }
 
 type outboundRecipient struct {
@@ -162,15 +169,16 @@ type outboundAttachURL struct {
 	URL string `json:"url"`
 }
 
-func newTextPayload(igsid, text string) outboundPayload {
+func newTextPayload(igsid, text, replyTo string) outboundPayload {
 	return outboundPayload{
 		Type:      msgTypeResponse,
 		Recipient: outboundRecipient{ID: igsid},
 		Message:   outboundMessage{Text: text},
+		ReplyTo:   newReplyTo(replyTo),
 	}
 }
 
-func newMediaPayload(igsid, mediaType, rawURL string) outboundPayload {
+func newMediaPayload(igsid, mediaType, rawURL, replyTo string) outboundPayload {
 	return outboundPayload{
 		Type:      msgTypeResponse,
 		Recipient: outboundRecipient{ID: igsid},
@@ -180,7 +188,16 @@ func newMediaPayload(igsid, mediaType, rawURL string) outboundPayload {
 				Payload: outboundAttachURL{URL: rawURL},
 			},
 		},
+		ReplyTo: newReplyTo(replyTo),
 	}
+}
+
+func newReplyTo(mid string) *outboundReplyTo {
+	if mid == "" {
+		return nil
+	}
+
+	return &outboundReplyTo{MID: mid}
 }
 
 // NewHumanAgentTextPayload adds messaging_type:"MESSAGE_TAG", tag:"HUMAN_AGENT"
@@ -194,7 +211,34 @@ func NewHumanAgentTextPayload(igsid, text string) outboundPayload {
 	}
 }
 
+// send delivers body and, when Meta rejects the quoted message, delivers it
+// once more as a plain message: a lost quote is better than a lost reply.
 func (c *apiClient) send(ctx context.Context, token string, body outboundPayload) (*sharedmodel.MessageResponse, error) {
+	resp, err := c.post(ctx, token, body)
+	if body.ReplyTo == nil || !rejectedReplyTarget(err) {
+		return resp, err
+	}
+
+	c.logger.WarnContext(ctx, "reply target rejected; sending without reply_to",
+		"igsid", body.Recipient.ID, "reply_to", body.ReplyTo.MID, "err", err)
+
+	body.ReplyTo = nil
+
+	resp, err = c.post(ctx, token, body)
+	if err != nil {
+		return nil, &graphapi.ReplyDroppedError{Err: err}
+	}
+
+	return resp, nil
+}
+
+func rejectedReplyTarget(err error) bool {
+	var apiErr *APIError
+
+	return errors.As(err, &apiErr) && graphapi.RejectsReplyTarget(apiErr.StatusCode, []byte(apiErr.Body))
+}
+
+func (c *apiClient) post(ctx context.Context, token string, body outboundPayload) (*sharedmodel.MessageResponse, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal send payload: %w", err)
@@ -245,27 +289,23 @@ func (c *apiClient) ParseWebhook(data []byte) (*WebhookRequest, error) {
 	return r.ParseWebhook(), nil
 }
 
-func (c *apiClient) SendText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+func (c *apiClient) SendText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 	if len(text) > 1000 {
 		return nil, ErrTextTooLong
 	}
 
-	return c.send(ctx, token, newTextPayload(igsid, text))
+	return c.send(ctx, token, newTextPayload(igsid, text, replyTo))
 }
 
 // SendHumanAgentText sends a text message using MESSAGE_TAG with HUMAN_AGENT tag
 // for messages sent outside the 24-hour messaging window.
-func (c *apiClient) SendHumanAgentText(ctx context.Context, token, igsid, text string) (*sharedmodel.MessageResponse, error) {
+func (c *apiClient) SendHumanAgentText(ctx context.Context, token, igsid, text, replyTo string) (*sharedmodel.MessageResponse, error) {
 	if len(text) > 1000 {
 		return nil, ErrTextTooLong
 	}
 
-	payload := outboundPayload{
-		Type:      "MESSAGE_TAG",
-		Tag:       "HUMAN_AGENT",
-		Recipient: outboundRecipient{ID: igsid},
-		Message:   outboundMessage{Text: text},
-	}
+	payload := NewHumanAgentTextPayload(igsid, text)
+	payload.ReplyTo = newReplyTo(replyTo)
 
 	return c.send(ctx, token, payload)
 }
@@ -320,13 +360,13 @@ func (c *apiClient) SendTyping(ctx context.Context, token, igsid string, on bool
 	return nil
 }
 
-func (c *apiClient) SendMedia(ctx context.Context, token, igsid, mediaType, rawURL string) (*sharedmodel.MessageResponse, error) {
+func (c *apiClient) SendMedia(ctx context.Context, token, igsid, mediaType, rawURL, replyTo string) (*sharedmodel.MessageResponse, error) {
 	// Instagram standalone only supports image/png/jpeg delivered by URL.
 	if mediaType != MediaImage {
 		return nil, fmt.Errorf("%w: got %q", ErrMediaTypeNotSupported, mediaType)
 	}
 
-	return c.send(ctx, token, newMediaPayload(igsid, mediaType, rawURL))
+	return c.send(ctx, token, newMediaPayload(igsid, mediaType, rawURL, replyTo))
 }
 
 // --- Interactive outbound types ---

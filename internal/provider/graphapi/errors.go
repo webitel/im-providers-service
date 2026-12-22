@@ -4,6 +4,8 @@ package graphapi
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"strings"
 
 	sharedmodel "github.com/webitel/im-providers-service/internal/core/model"
@@ -103,4 +105,40 @@ func (e Error) sendErrorCode() string {
 	default:
 		return ""
 	}
+}
+
+const codeInvalidParameter = 100
+
+// RejectsReplyTarget reports a 4xx code 100 error that no known subcode or message
+// explains. Meta documents no dedicated error for a bad reply_to mid.
+func RejectsReplyTarget(statusCode int, body []byte) bool {
+	if statusCode < http.StatusBadRequest || statusCode >= http.StatusInternalServerError || statusCode == http.StatusTooManyRequests {
+		return false
+	}
+
+	e, ok := ParseError(body)
+	if !ok || e.Code != codeInvalidParameter || e.sendErrorCode() != "" {
+		return false
+	}
+
+	// "Param <name> ..." blames a specific field; only reply_to is ours to drop.
+	msg := strings.ToLower(e.Message + " " + e.ErrorUserMsg)
+
+	return !strings.Contains(msg, "param ") || strings.Contains(msg, "reply_to")
+}
+
+// ReplyDroppedError carries the error of a send already retried without reply_to,
+// so a later retry must not quote again. Its text is the wrapped error's.
+type ReplyDroppedError struct {
+	Err error
+}
+
+func (e *ReplyDroppedError) Error() string { return e.Err.Error() }
+
+func (e *ReplyDroppedError) Unwrap() error { return e.Err }
+
+func IsReplyDropped(err error) bool {
+	var dropped *ReplyDroppedError
+
+	return errors.As(err, &dropped)
 }

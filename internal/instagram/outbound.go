@@ -28,11 +28,13 @@ func (p *instagramProvider) SendText(ctx context.Context, req *sharedmodel.Messa
 		return nil, errors.New("instagram: message text exceeds 1000 characters")
 	}
 
+	// Outside the 24-hour window only a HUMAN_AGENT tagged message is accepted.
+	send := p.api.SendText
 	if !p.withinMessageWindow(ctx, req.GateID, igsid) {
-		return p.sendHumanAgentText(ctx, g.IGToken, igsid, renderedText, igsid)
+		send = p.api.SendHumanAgentText
 	}
 
-	return withRecipient(p.api.SendText(ctx, g.IGToken, igsid, renderedText))(igsid)
+	return withRecipient(send(ctx, g.IGToken, igsid, renderedText, req.ReplyToExternalID))(igsid)
 }
 
 func (p *instagramProvider) SendImage(ctx context.Context, req *sharedmodel.Message) (*sharedmodel.MessageResponse, error) {
@@ -50,7 +52,7 @@ func (p *instagramProvider) SendImage(ctx context.Context, req *sharedmodel.Mess
 		return nil, err
 	}
 
-	return withRecipient(p.api.SendMedia(ctx, g.IGToken, igsid, MediaImage, firstURL(req.Images)))(igsid)
+	return withRecipient(p.api.SendMedia(ctx, g.IGToken, igsid, MediaImage, firstURL(req.Images), req.ReplyToExternalID))(igsid)
 }
 
 func (p *instagramProvider) SendDocument(_ context.Context, _ *sharedmodel.Message) (*sharedmodel.MessageResponse, error) {
@@ -138,12 +140,4 @@ func firstURL[T urlGetter](items []T) string {
 	}
 
 	return items[0].GetURL()
-}
-
-// sendHumanAgentText sends a text message using MESSAGE_TAG with HUMAN_AGENT tag
-// when outside the 24-hour messaging window.
-func (p *instagramProvider) sendHumanAgentText(ctx context.Context, token, igsid, text, recipient string) (*sharedmodel.MessageResponse, error) {
-	resp, err := p.api.SendHumanAgentText(ctx, token, igsid, text)
-
-	return withRecipient(resp, err)(recipient)
 }

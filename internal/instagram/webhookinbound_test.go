@@ -626,7 +626,7 @@ func TestIsTokenInvalidError_MalformedJSON_False(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestNewTextPayload_Shape(t *testing.T) {
-	p := newTextPayload("igsid-1", "hello")
+	p := newTextPayload("igsid-1", "hello", "")
 
 	if p.Type != "RESPONSE" {
 		t.Errorf("messaging_type: want RESPONSE, got %s", p.Type)
