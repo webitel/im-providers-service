@@ -243,10 +243,8 @@ func (p *Provider) SendInteractive(ctx context.Context, req *coremodel.Message) 
 	if err != nil {
 		return nil, err
 	}
-	replyTo, err := p.getReplyTo(req)
-	if err != nil {
-		return nil, err
-	}
+
+	replyTo := p.getReplyTo(ctx, req)
 
 	request := &tgclient.TextRequest{
 		Text:            interactive.Body,
@@ -287,17 +285,26 @@ func getKeyboard(interactive *coremodel.Interactive) (tgclient.OutgoingKeyboarde
 	return keyboard, nil
 }
 
-func (p *Provider) getReplyTo(msg *coremodel.Message) (*model.ReplyParameters, error) {
-	if msg.ReplyToExternalID != "" {
-		msgID, err := strconv.ParseInt(msg.ReplyToExternalID, 10, 64)
-		if err != nil {
-			return nil, err
-		}
-		return &model.ReplyParameters{
-			MessageID: &msgID,
-		}, nil
+func (p *Provider) getReplyTo(ctx context.Context, msg *coremodel.Message) *model.ReplyParameters {
+	if msg.ReplyToExternalID == "" {
+		return nil
 	}
-	return nil, nil
+
+	msgID, err := strconv.ParseInt(msg.ReplyToExternalID, 10, 64)
+	if err != nil {
+		p.log.WarnContext(ctx, "reply target is not a telegram message id; sending without quote",
+			"gate_id", msg.GateID, "reply_to", msg.ReplyToExternalID)
+
+		return nil
+	}
+
+	// The quoted message may be gone on Telegram's side; deliver the reply without the quote then.
+	allowWithoutReply := true
+
+	return &model.ReplyParameters{
+		MessageID:                &msgID,
+		AllowSendingWithoutReply: &allowWithoutReply,
+	}
 }
 
 var _ provider.InteractiveSender = (*Provider)(nil)
@@ -366,10 +373,8 @@ func (p *Provider) SendDocument(ctx context.Context, req *coremodel.Message) (*c
 	if err != nil {
 		return nil, err
 	}
-	replyTo, err := p.getReplyTo(req)
-	if err != nil {
-		return nil, err
-	}
+
+	replyTo := p.getReplyTo(ctx, req)
 	renderedCaption := RenderTelegramHTML(req.Text, req.Entities)
 	parseMode := "HTML"
 	var (
@@ -421,10 +426,8 @@ func (p *Provider) SendImage(ctx context.Context, req *coremodel.Message) (*core
 	if err != nil {
 		return nil, err
 	}
-	replyTo, err := p.getReplyTo(req)
-	if err != nil {
-		return nil, err
-	}
+
+	replyTo := p.getReplyTo(ctx, req)
 
 	var (
 		msgs           = make(map[string]any, len(req.Images))
@@ -470,10 +473,8 @@ func (p *Provider) SendText(ctx context.Context, req *coremodel.Message) (*corem
 	if err != nil {
 		return nil, err
 	}
-	replyTo, err := p.getReplyTo(req)
-	if err != nil {
-		return nil, err
-	}
+
+	replyTo := p.getReplyTo(ctx, req)
 
 	renderedText := RenderTelegramHTML(req.Text, req.Entities)
 	request := &tgclient.TextRequest{
