@@ -99,6 +99,7 @@ func (p *facebookProvider) downloadAndUpload(ctx context.Context, gate *fbmodel.
 		DomainID: gate.DomainID,
 		Name:     fileName,
 		MimeType: mimeType,
+		GateID:   gate.ID,
 	}, resp.Body)
 	if err != nil {
 		return nil, err
