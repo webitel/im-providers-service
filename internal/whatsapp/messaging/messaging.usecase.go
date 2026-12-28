@@ -130,8 +130,7 @@ func (messaging *Messaging) prepareOutboundMessageInfo(ctx context.Context, mess
 	contact, err := messaging.gatewayClient.Locate(
 		metadata.NewOutgoingContext(ctx, md),
 		&gateway.LocateConatctRequest{
-			Id:       message.To.Sub,
-			DomainId: message.DomainID,
+			Id: message.To.Sub,
 		},
 	)
 
