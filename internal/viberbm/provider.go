@@ -92,13 +92,14 @@ var (
 func (p *viberBMProvider) Type() string { return "viber_bm" }
 
 // Capabilities: InfoBip forwards DLR (delivered/failed) and Seen reports.
-// Typing is not supported by the Viber BM channel.
+// Typing and replies are not supported by the Viber BM channel.
 func (p *viberBMProvider) Capabilities() sharedmodel.ProviderCapabilities {
 	return sharedmodel.ProviderCapabilities{
 		SupportsDelivered: true,
 		SupportsRead:      true,
 		SupportsFailed:    true,
 		SupportsTyping:    false,
+		SupportsReply:     false,
 	}
 }
 

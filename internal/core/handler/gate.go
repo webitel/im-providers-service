@@ -21,7 +21,7 @@ type GateHandler struct {
 	logger *slog.Logger
 	srv    sharedsvc.GateManager
 	// capabilities maps a channel type (provider.Type()) to the
-	// delivery-status receipts its adapter declares.
+	// status receipts and message operations its adapter declares.
 	capabilities map[string]*impb.ProviderStatusCapabilities
 	impb.UnimplementedGateServiceServer
 }
@@ -34,7 +34,7 @@ func NewGateHandler(logger *slog.Logger, srv sharedsvc.GateManager, providers []
 	}
 }
 
-// collectCapabilities snapshots the status capabilities declared by the
+// collectCapabilities snapshots the capabilities declared by the
 // registered provider adapters. Adapters without a CapabilityReporter are
 // honest "no receipts" channels and stay absent from the map.
 func collectCapabilities(providers []provider.Provider) map[string]*impb.ProviderStatusCapabilities {
@@ -52,6 +52,9 @@ func collectCapabilities(providers []provider.Provider) map[string]*impb.Provide
 			Read:      c.SupportsRead,
 			Failed:    c.SupportsFailed,
 			Typing:    c.SupportsTyping,
+			Reply:     c.SupportsReply,
+			Edit:      c.SupportsEdit,
+			Delete:    c.SupportsDelete,
 		}
 	}
 

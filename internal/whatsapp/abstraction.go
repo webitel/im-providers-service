@@ -26,5 +26,6 @@ func (w *WhatsApp) Capabilities() sharedmodel.ProviderCapabilities {
 		SupportsDelivered: true,
 		SupportsRead:      true,
 		SupportsFailed:    true,
+		SupportsReply:     true,
 	}
 }

@@ -1,7 +1,8 @@
 package model
 
 // ProviderCapabilities declares which delivery-status confirmations a
-// channel can produce. Channels without receipts leave messages in SENT —
+// channel can produce and which message operations it carries to the chat
+// partner. Channels without receipts leave messages in SENT —
 // an honest state, not a defect; the UI uses these flags to avoid drawing
 // unreachable status marks.
 type ProviderCapabilities struct {
@@ -14,4 +15,13 @@ type ProviderCapabilities struct {
 	// SupportsTyping is true when the provider can forward a native "typing…"
 	// indicator to the external chat partner.
 	SupportsTyping bool
+	// SupportsReply is true when an outbound reply is shown to the chat
+	// partner as a native quote of the original message.
+	SupportsReply bool
+	// SupportsEdit is true when the provider applies an edit of a sent message
+	// on the chat partner's side.
+	SupportsEdit bool
+	// SupportsDelete is true when the provider removes a sent message on the
+	// chat partner's side.
+	SupportsDelete bool
 }

@@ -85,8 +85,9 @@ type Provider interface {
 
 // CapabilityReporter is an optional interface for providers that declare
 // which delivery-status receipts (delivered/read/failed) their channel
-// emits. Channels without it are assumed to support none: messages stay in
-// SENT, which is an honest terminal state for such channels.
+// emits and which message operations (reply/edit/delete) it carries. Channels
+// without it are assumed to support none: messages stay in SENT, which is an
+// honest terminal state for such channels.
 type CapabilityReporter interface {
 	Capabilities() sharedmodel.ProviderCapabilities
 }
