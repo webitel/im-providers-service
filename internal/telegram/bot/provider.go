@@ -27,6 +27,7 @@ import (
 var (
 	_ provider.Provider           = (*Provider)(nil)
 	_ provider.SignatureValidator = (*Provider)(nil)
+	_ provider.CapabilityReporter = (*Provider)(nil)
 )
 
 var noUpdateIDErr = errors.New("update has no ID")
@@ -497,4 +498,12 @@ func (p *Provider) SendText(ctx context.Context, req *coremodel.Message) (*corem
 // Type implements [provider.Provider].
 func (p *Provider) Type() string {
 	return providerType
+}
+
+// Capabilities implements [provider.CapabilityReporter].
+func (p *Provider) Capabilities() coremodel.ProviderCapabilities {
+	return coremodel.ProviderCapabilities{
+		SupportsFailed: true,
+		SupportsReply:  true,
+	}
 }

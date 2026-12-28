@@ -110,6 +110,7 @@ func (p *facebookProvider) Capabilities() sharedmodel.ProviderCapabilities {
 		SupportsRead:      true,
 		SupportsFailed:    true,
 		SupportsTyping:    true,
+		SupportsReply:     true,
 	}
 }
 

@@ -213,7 +213,7 @@ func TestListGates_ExposesProviderCapabilities(t *testing.T) {
 
 	fb := &capableProvider{
 		typ:  "facebook",
-		caps: sharedmodel.ProviderCapabilities{SupportsDelivered: true, SupportsRead: true, SupportsFailed: true},
+		caps: sharedmodel.ProviderCapabilities{SupportsDelivered: true, SupportsRead: true, SupportsFailed: true, SupportsReply: true},
 	}
 
 	h := NewGateHandler(noopLogger, svc, []provider.Provider{fb})
@@ -230,6 +230,10 @@ func TestListGates_ExposesProviderCapabilities(t *testing.T) {
 
 	if !facebook.GetCapabilities().GetDelivered() || !facebook.GetCapabilities().GetRead() || !facebook.GetCapabilities().GetFailed() {
 		t.Errorf("capabilities mismatch: %+v", facebook.GetCapabilities())
+	}
+
+	if c := facebook.GetCapabilities(); !c.GetReply() || c.GetEdit() || c.GetDelete() {
+		t.Errorf("message operations = {reply:%t edit:%t delete:%t}, want only reply", c.GetReply(), c.GetEdit(), c.GetDelete())
 	}
 
 	// No adapter registered for telegram: capabilities stay unset so the UI

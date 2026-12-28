@@ -84,9 +84,19 @@ func New(
 	}, nil
 }
 
-var _ provider.InteractiveSender = (*viberProvider)(nil)
+var (
+	_ provider.InteractiveSender  = (*viberProvider)(nil)
+	_ provider.CapabilityReporter = (*viberProvider)(nil)
+)
 
 func (p *viberProvider) Type() string { return "viber" }
+
+func (p *viberProvider) Capabilities() sharedmodel.ProviderCapabilities {
+	return sharedmodel.ProviderCapabilities{
+		SupportsFailed: true,
+		SupportsReply:  false,
+	}
+}
 
 func (p *viberProvider) resolveGate(ctx context.Context, uri string) (*vibmodel.ViberGate, error) {
 	if cached, ok := p.gateCache.Get(uri); ok && !cached.Enabled {
